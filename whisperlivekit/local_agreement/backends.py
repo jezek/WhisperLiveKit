@@ -1,8 +1,11 @@
 import io
+import json
 import logging
 import math
+import os
 import sys
 from typing import List
+from urllib import error, request
 
 import numpy as np
 import soundfile as sf
@@ -215,6 +218,102 @@ class MLXWhisper(ASRBase):
 
     def use_vad(self):
         self.transcribe_kargs["vad_filter"] = True
+
+
+class WhisperCppVulkanASR(ASRBase):
+    """Uses a local whisper.cpp server with a Vulkan-capable runtime."""
+    sep = " "
+
+    def load_model(self, model_size=None, cache_dir=None, model_dir=None):
+        server_url = os.getenv("WHISPER_CPP_SERVER_URL", "http://whisper-cpp-vulkan:8080/inference")
+        self.temperature = os.getenv("WHISPER_CPP_TEMPERATURE", "0.0")
+        self.word_thold = os.getenv("WHISPER_CPP_WORD_THOLD", "0.01")
+        self.max_len = os.getenv("WHISPER_CPP_MAX_LEN", "")
+        self.timeout = float(os.getenv("WHISPER_CPP_TIMEOUT", "120"))
+        return server_url
+
+    def _encode_multipart(self, fields, files):
+        boundary = "----wlk-whisper-cpp-vulkan"
+        body = bytearray()
+
+        for name, value in fields.items():
+            if value is None or value == "":
+                continue
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode())
+            body.extend(str(value).encode())
+            body.extend(b"\r\n")
+
+        for name, filename, content_type, data in files:
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(
+                f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'.encode()
+            )
+            body.extend(f"Content-Type: {content_type}\r\n\r\n".encode())
+            body.extend(data)
+            body.extend(b"\r\n")
+
+        body.extend(f"--{boundary}--\r\n".encode())
+        return bytes(body), f"multipart/form-data; boundary={boundary}"
+
+    def transcribe(self, audio, init_prompt=""):
+        buffer = io.BytesIO()
+        sf.write(buffer, audio, samplerate=16000, format="WAV", subtype="PCM_16")
+        wav_data = buffer.getvalue()
+
+        fields = {
+            "response_format": "verbose_json",
+            "temperature": self.temperature,
+            "token_timestamps": "true",
+            "word_thold": self.word_thold,
+            "max_len": self.max_len,
+            "language": self.original_language,
+            "prompt": init_prompt,
+        }
+        body, content_type = self._encode_multipart(
+            fields,
+            [("file", "chunk.wav", "audio/wav", wav_data)],
+        )
+
+        req = request.Request(
+            self.model,
+            data=body,
+            headers={"Content-Type": content_type, "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with request.urlopen(req, timeout=self.timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except error.URLError as exc:
+            raise RuntimeError(f"whisper.cpp server request failed: {exc}") from exc
+
+    def ts_words(self, result) -> List[ASRToken]:
+        tokens = []
+        for segment in result.get("segments", []):
+            if segment.get("no_speech_prob", 0) > 0.9:
+                continue
+            words = segment.get("words") or []
+            if not words and segment.get("text"):
+                tokens.append(ASRToken(segment.get("start"), segment.get("end"), segment["text"]))
+                continue
+            for word in words:
+                if "start" not in word or "end" not in word:
+                    continue
+                tokens.append(
+                    ASRToken(
+                        word["start"],
+                        word["end"],
+                        word.get("word", ""),
+                        probability=word.get("probability"),
+                    )
+                )
+        return tokens
+
+    def segments_end_ts(self, result) -> List[float]:
+        return [segment["end"] for segment in result.get("segments", []) if "end" in segment]
+
+    def use_vad(self):
+        logger.warning("VAD is not currently supported for WhisperCppVulkanASR backend and will be ignored.")
 
 
 class OpenaiApiASR(ASRBase):

@@ -71,6 +71,16 @@ BACKENDS = [
         "devices": ["cpu", "cuda"],
     },
     {
+        "id": "whisper-cpp-vulkan",
+        "name": "whisper.cpp Vulkan",
+        "module": "urllib",
+        "install": "Run a local whisper.cpp server with Vulkan support",
+        "description": "Local whisper.cpp HTTP server with segment/word timestamps",
+        "policy": "localagreement",
+        "streaming": "chunk",
+        "devices": ["vulkan"],
+    },
+    {
         "id": "mlx-whisper",
         "name": "MLX Whisper",
         "module": "mlx_whisper",
