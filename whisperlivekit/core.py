@@ -6,7 +6,6 @@ from dataclasses import asdict
 from whisperlivekit.config import WhisperLiveKitConfig
 from whisperlivekit.local_agreement.online_asr import OnlineASRProcessor
 from whisperlivekit.local_agreement.whisper_online import backend_factory
-from whisperlivekit.simul_whisper import SimulStreamingASR
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +203,8 @@ class TranscriptionEngine:
                 self.asr = VoxtralHFStreamingASR(**transcription_common_params)
                 logger.info("Using Voxtral HF Transformers streaming backend")
             elif config.backend_policy == "simulstreaming":
+                from whisperlivekit.simul_whisper import SimulStreamingASR
+
                 simulstreaming_params = {
                     "disable_fast_encoder": config.disable_fast_encoder,
                     "custom_alignment_heads": config.custom_alignment_heads,

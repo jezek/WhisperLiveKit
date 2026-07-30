@@ -14,7 +14,6 @@ from whisperlivekit.core import (
 )
 from whisperlivekit.ffmpeg_manager import FFmpegManager, FFmpegState
 from whisperlivekit.metrics_collector import SessionMetrics
-from whisperlivekit.silero_vad_iterator import FixedVADIterator, OnnxWrapper, load_jit_vad
 from whisperlivekit.timed_objects import ASRToken, ChangeSpeaker, FrontData, HypothesisTail, Silence, State, Transcript
 from whisperlivekit.tokens_alignment import TokensAlignment, resolve_retention_seconds
 
@@ -103,9 +102,11 @@ class AudioProcessor:
 
         # Models and processing
         self.asr: Any = models.asr
-        self.vac: Optional[FixedVADIterator] = None
+        self.vac: Optional[Any] = None
 
         if self.args.vac:
+            from whisperlivekit.silero_vad_iterator import FixedVADIterator, OnnxWrapper, load_jit_vad
+
             if models.vac_session is not None:
                 vac_model = OnnxWrapper(session=models.vac_session)
                 self.vac = FixedVADIterator(vac_model)
